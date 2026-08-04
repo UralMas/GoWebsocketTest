@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebSocket Чат (интерфейс сгенерирован ИИ)</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+        .container {
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            width: 100%;
+            max-width: 600px;
+            padding: 30px;
+        }
+        h1 {
+            text-align: center;
+            color: #333;
+            margin-bottom: 20px;
+            font-weight: 300;
+            letter-spacing: 2px;
+        }
+        .user-info {
+            background: #f0f0f0;
+            padding: 10px 15px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .user-id-label {
+            color: #666;
+            font-size: 14px;
+        }
+        .user-id-value {
+            font-weight: bold;
+            color: #667eea;
+        }
+        .status {
+            padding: 5px 15px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+        .status.connected {
+            background: #4CAF50;
+            color: white;
+        }
+        .status.disconnected {
+            background: #f44336;
+            color: white;
+        }
+        #messages {
+            height: 400px;
+            overflow-y: auto;
+            border: 1px solid #e0e0e0;
+            border-radius: 10px;
+            padding: 15px;
+            margin-bottom: 15px;
+            background: #fafafa;
+        }
+        .message {
+            margin-bottom: 10px;
+            padding: 10px 15px;
+            border-radius: 10px;
+            max-width: 80%;
+            word-wrap: break-word;
+        }
+        .message.history {
+            background: #e3f2fd;
+            border-left: 3px solid #2196F3;
+        }
+        .message.new {
+            background: #f3e5f5;
+            border-left: 3px solid #9C27B0;
+        }
+        .message .meta {
+            font-size: 12px;
+            color: #666;
+            margin-bottom: 5px;
+        }
+        .message .content {
+            font-size: 14px;
+            color: #333;
+        }
+        .input-area {
+            display: flex;
+            gap: 10px;
+        }
+        #messageInput {
+            flex: 1;
+            padding: 12px;
+            border: 2px solid #e0e0e0;
+            border-radius: 10px;
+            font-size: 14px;
+            transition: border-color 0.3s;
+        }
+        #messageInput:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        #sendButton {
+            padding: 12px 30px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 10px;
+            font-size: 14px;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+            font-weight: bold;
+        }
+        #sendButton:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+        #sendButton:active {
+            transform: translateY(0);
+        }
+        #sendButton:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+        .empty-state {
+            text-align: center;
+            color: #999;
+            padding: 40px 0;
+            font-size: 14px;
+        }
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin-top: 10px;
+            flex-wrap: wrap;
+        }
+        .controls input {
+            padding: 8px 12px;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            font-size: 14px;
+            flex: 1;
+            min-width: 100px;
+        }
+        .controls button {
+            padding: 8px 20px;
+            background: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: background 0.3s;
+        }
+        .controls button:hover {
+            background: #45a049;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>💬 Чат</h1>
+
+    <div class="user-info">
+        <div>
+            <span class="user-id-label">User ID:</span>
+            <span class="user-id-value" id="currentUserId">1</span>
+        </div>
+        <span class="status disconnected" id="statusIndicator">Отключен</span>
+    </div>
+
+    <div id="messages">
+        <div class="empty-state">Нет сообщений. Напишите что-нибудь!</div>
+    </div>
+
+    <div class="input-area">
+        <input type="text" id="messageInput" placeholder="Введите сообщение..." disabled>
+        <button id="sendButton" disabled>Отправить</button>
+    </div>
+
+    <div class="controls">
+        <input type="number" id="userIdInput" value="1" placeholder="User ID">
+        <button id="connectButton">Подключиться</button>
+        <button id="disconnectButton">Отключиться</button>
+    </div>
+</div>
+
+<script>
+    let ws = null;
+    let currentUserId = 1;
+    let isConnected = false;
+
+    const messagesContainer = document.getElementById('messages');
+    const messageInput = document.getElementById('messageInput');
+    const sendButton = document.getElementById('sendButton');
+    const userIdInput = document.getElementById('userIdInput');
+    const connectButton = document.getElementById('connectButton');
+    const disconnectButton = document.getElementById('disconnectButton');
+    const statusIndicator = document.getElementById('statusIndicator');
+    const currentUserIdDisplay = document.getElementById('currentUserId');
+
+    function addMessage(content, type, userId = null) {
+        // Удаляем пустое состояние если оно есть
+        const emptyState = messagesContainer.querySelector('.empty-state');
+        if (emptyState) {
+            emptyState.remove();
+        }
+
+        const messageDiv = document.createElement('div');
+        messageDiv.className = `message ${type}`;
+
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        if (type === 'history') {
+            meta.textContent = `📜 История (ID: ${userId})`;
+        } else {
+            meta.textContent = `👤 Пользователь ${userId}`;
+        }
+
+        const contentDiv = document.createElement('div');
+        contentDiv.className = 'content';
+        contentDiv.textContent = content;
+
+        messageDiv.appendChild(meta);
+        messageDiv.appendChild(contentDiv);
+        messagesContainer.appendChild(messageDiv);
+        messagesContainer.scrollTop = messagesContainer.scrollHeight;
+    }
+
+    function connect() {
+        const userId = parseInt(userIdInput.value);
+        if (isNaN(userId) || userId < 1) {
+            alert('Введите корректный User ID (число больше 0)');
+            return;
+        }
+
+        currentUserId = userId;
+        currentUserIdDisplay.textContent = userId;
+
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsUrl = `${protocol}//${window.location.host}/ws?user_id=${userId}`;
+
+        ws = new WebSocket(wsUrl);
+
+        ws.onopen = function() {
+            isConnected = true;
+            statusIndicator.textContent = 'Подключен';
+            statusIndicator.className = 'status connected';
+            messageInput.disabled = false;
+            sendButton.disabled = false;
+            connectButton.disabled = true;
+            console.log('WebSocket подключен');
+
+            // Очищаем сообщения при новом подключении
+            messagesContainer.innerHTML = '<div class="empty-state">Ожидание сообщений...</div>';
+        };
+
+        ws.onmessage = function(event) {
+            try {
+                const data = JSON.parse(event.data);
+
+                if (data.type === 'history') {
+                    // Очищаем контейнер и показываем историю
+                    messagesContainer.innerHTML = '';
+                    if (data.history && data.history.length > 0) {
+                        data.history.forEach(msg => {
+                            addMessage(msg.message, 'history', msg.user_id);
+                        });
+                    } else {
+                        messagesContainer.innerHTML = '<div class="empty-state">Нет сообщений в истории</div>';
+                    }
+                } else if (data.type === 'new_message') {
+                    addMessage(data.content, 'new', data.user_id);
+                }
+            } catch (e) {
+                console.error('Ошибка парсинга сообщения:', e);
+            }
+        };
+
+        ws.onclose = function() {
+            isConnected = false;
+            statusIndicator.textContent = 'Отключен';
+            statusIndicator.className = 'status disconnected';
+            messageInput.disabled = true;
+            sendButton.disabled = true;
+            connectButton.disabled = false;
+            console.log('WebSocket отключен');
+            messagesContainer.innerHTML = '<div class="empty-state">Соединение закрыто</div>';
+        };
+
+        ws.onerror = function(error) {
+            console.error('WebSocket ошибка:', error);
+            alert('Ошибка подключения к WebSocket');
+        };
+    }
+
+    function disconnect() {
+        if (ws) {
+            ws.close();
+            ws = null;
+        }
+    }
+
+    function sendMessage() {
+        if (!isConnected || !ws) {
+            alert('Нет подключения к WebSocket');
+            return;
+        }
+
+        const content = messageInput.value.trim();
+        if (content === '') {
+            alert('Введите сообщение');
+            return;
+        }
+
+        const message = {
+            user_id: currentUserId,
+            content: content,
+            type: 'new_message'
+        };
+
+        ws.send(JSON.stringify(message));
+        messageInput.value = '';
+        messageInput.focus();
+    }
+
+    // Обработчики событий
+    connectButton.addEventListener('click', connect);
+    disconnectButton.addEventListener('click', disconnect);
+    sendButton.addEventListener('click', sendMessage);
+
+    messageInput.addEventListener('keypress', function(e) {
+        if (e.key === 'Enter') {
+            sendMessage();
+        }
+    });
+
+    // Автоматическое подключение при загрузке
+    window.addEventListener('load', function() {
+        // Задержка для уверенности что сервер запущен
+        setTimeout(connect, 500);
+    });
+</script>
+</body>
+</html>
